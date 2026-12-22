@@ -25,14 +25,29 @@ Connecting AI agents directly to production MCP servers exposes teams to:
 
 ## Quickstart
 
+Requires **Node.js >=22.18.0**.
+
+### Via npm / npx
+
 ```bash
+# Install globally or run directly with npx
+npm install -D @lexkurion/mcp-safeproxy
+
 # 1. Create a starter policy file
-node ./bin/mcp-safeproxy.ts init --out mcp-safeproxy.json
+npx @lexkurion/mcp-safeproxy init --out mcp-safeproxy.json
 
 # 2. Wrap any MCP server transparently
-node ./bin/mcp-safeproxy.ts run --config mcp-safeproxy.json --audit-log audit.jsonl -- node your-mcp-server.js
+npx @lexkurion/mcp-safeproxy run --config mcp-safeproxy.json --audit-log audit.jsonl -- node your-mcp-server.js
 
 # 3. Inspect the audit summary
+npx @lexkurion/mcp-safeproxy audit-summary audit.jsonl
+```
+
+### From source
+
+```bash
+node ./bin/mcp-safeproxy.ts init --out mcp-safeproxy.json
+node ./bin/mcp-safeproxy.ts run --config mcp-safeproxy.json --audit-log audit.jsonl -- node your-mcp-server.js
 node ./bin/mcp-safeproxy.ts audit-summary audit.jsonl
 ```
 
@@ -54,7 +69,7 @@ node ./bin/mcp-safeproxy.ts audit-summary audit.jsonl
 ## Programmatic Usage
 
 ```ts
-import { PolicyEngine, redactValue } from "./src/index.ts";
+import { PolicyEngine, redactValue } from "@lexkurion/mcp-safeproxy";
 
 const engine = new PolicyEngine({ mode: "enforce", readOnly: true });
 const decision = engine.evaluateToolCall("query_sql", { sql: "DROP TABLE users" });
@@ -81,6 +96,7 @@ node --test
 
 If `mcp-safeproxy` helps secure your AI agent workflows, please consider sponsoring development at [github.com/sponsors/lexkurion](https://github.com/sponsors/lexkurion). For corporate tiers and priority support, reach out to `sponsors@lexkurion.com`.
 
-## License
+## Repository & License
 
-MIT © 2026 [LexKurion](https://lexkurion.com)
+- GitHub: [github.com/LexKurion/mcp-safeproxy](https://github.com/LexKurion/mcp-safeproxy)
+- MIT © 2026 [LexKurion](https://lexkurion.com)

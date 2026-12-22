@@ -3,3 +3,5 @@ node_modules/
 *.jsonl
 .DS_Store
 coverage/
+dist/
+*.tgz

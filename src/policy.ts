@@ -7,7 +7,7 @@ import type {
 const READONLY_DENY_TOOL_RE =
   /(^|[_.-])(write|edit|update|delete|remove|drop|truncate|create|insert|put|patch|exec|execute|run_command|shell|bash|commit|push|deploy|destroy|kill|modify|append|move|rename)($|[_.-])/i;
 
-const DESTRUCTIVE_ARG_PATTERNS: readonly Array<{ code: string; reason: string; regex: RegExp }> = [
+const DESTRUCTIVE_ARG_PATTERNS: readonly { code: string; reason: string; regex: RegExp }[] = [
   {
     code: "DESTRUCTIVE_SQL",
     reason: "Blocked destructive SQL statement (DROP/TRUNCATE)",
