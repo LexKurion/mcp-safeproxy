@@ -1,0 +1,37 @@
+{
+  "name": "@lexkurion/mcp-safeproxy",
+  "version": "0.1.0",
+  "description": "Zero-dependency MCP firewall, read-only policy engine, secret redactor, rate/budget limiter, and JSONL audit proxy for stdio JSON-RPC 2.0.",
+  "type": "module",
+  "license": "MIT",
+  "author": "LexKurion <contact@lexkurion.com>",
+  "homepage": "https://lexkurion.com",
+  "funding": {
+    "type": "github",
+    "url": "https://github.com/sponsors/lexkurion"
+  },
+  "bin": {
+    "mcp-safeproxy": "./bin/mcp-safeproxy.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node ./bin/mcp-safeproxy.ts"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "firewall",
+    "proxy",
+    "security",
+    "redaction",
+    "audit",
+    "ai-agents",
+    "lexkurion"
+  ]
+}
