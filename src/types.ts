@@ -81,6 +81,7 @@ export interface AuditSummary {
   redactionTypes: Record<string, number>;
   denyCodes: Record<string, number>;
   topTools: Array<{ tool: string; calls: number; denied: number }>;
+  malformedLines: number;
 }
 
 export interface JsonRpcMessage {

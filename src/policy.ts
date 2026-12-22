@@ -1,37 +1,86 @@
+import { validateConfig } from "./config.ts";
 import type {
   PolicyDecision,
   RateLimitConfig,
   SafeProxyConfig,
 } from "./types.ts";
 
-const READONLY_DENY_TOOL_RE =
-  /(^|[_.-])(write|edit|update|delete|remove|drop|truncate|create|insert|put|patch|exec|execute|run_command|shell|bash|commit|push|deploy|destroy|kill|modify|append|move|rename)($|[_.-])/i;
+/** Verbs that mark a tool as mutating wherever they appear in its name. */
+const MUTATING_VERB_RE =
+  /(?:^|_)(write|edit|update|delete|remove|drop|truncate|create|insert|put|patch|exec|execute|run_command|shell|bash|commit|push|deploy|destroy|kill|modify|append|move|rename|send|merge|upload|save|stop|terminate|replace|overwrite|upsert|publish|purge|erase|wipe|revoke|grant|alter|restart|reset)(?:$|_)/;
+
+/** Words that are often nouns ("get_post"): ignored when a read verb comes first. */
+const AMBIGUOUS_VERB_RE = /(?:^|_)(set|post|add|start|terminal|python)(?:$|_)/;
+const READ_VERB_RE = /(?:^|_)(get|list|read|search|find|fetch|query|show|describe|view|count)_/;
+
+function isMutatingToolName(toolName: string): boolean {
+  // deleteFile, DropTable, HTTPDelete, query2delete, "delete file" -> snake_case
+  const name = toolName
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/([A-Z])([A-Z][a-z])/g, "$1_$2")
+    .replace(/([0-9])([A-Za-z])/g, "$1_$2")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .toLowerCase();
+  if (MUTATING_VERB_RE.test(name)) return true;
+  const ambiguous = AMBIGUOUS_VERB_RE.exec(name);
+  return ambiguous !== null && !READ_VERB_RE.test(name.slice(0, ambiguous.index + 1));
+}
+
+const SQL_NAME = String.raw`(?:"[^"]{1,128}"|\x60[^\x60]{1,128}\x60|\[[^\]]{1,128}\]|[\w$]+)`;
 
 const DESTRUCTIVE_ARG_PATTERNS: readonly { code: string; reason: string; regex: RegExp }[] = [
   {
     code: "DESTRUCTIVE_SQL",
     reason: "Blocked destructive SQL statement (DROP/TRUNCATE)",
-    regex: /\b(DROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW)|TRUNCATE\s+TABLE?)\b/i,
+    regex:
+      /\b(?:DROP\s+(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|MATERIALIZED|USER|ROLE|FUNCTION|PROCEDURE|TRIGGER|SEQUENCE|TYPE|EXTENSION|POLICY|COLUMN|CONSTRAINT)|TRUNCATE\s+TABLE)\b|(?:^|;)\s*TRUNCATE\s+["\x60[\w]/i,
   },
   {
     code: "DESTRUCTIVE_SQL",
     reason: "Blocked DELETE FROM statement in read-only mode",
-    regex: /\bDELETE\s+FROM\b/i,
+    regex: /\bDELETE\s+FROM\b|(?:^|;)\s*DELETE\s+[\w."\x60]+\s+FROM\b/i,
   },
   {
     code: "DESTRUCTIVE_SQL",
     reason: "Blocked ALTER/INSERT/UPDATE statement in read-only mode",
-    regex: /\b(ALTER\s+TABLE|INSERT\s+INTO|UPDATE\s+[A-Za-z0-9_."]+\s+SET)\b/i,
+    regex: new RegExp(
+      [
+        String.raw`\bALTER\s+(?:TABLE|USER|ROLE|DATABASE|SCHEMA|INDEX|VIEW|FUNCTION|SEQUENCE|TYPE|POLICY|SYSTEM)\b`,
+        String.raw`\b(?:INSERT|REPLACE|MERGE)\s+(?:\w+\s+){0,2}INTO\b`,
+        String.raw`\bUPDATE\s+(?:ONLY\s+)?${SQL_NAME}(?:\s*\.\s*${SQL_NAME}){0,3}(?:\s+(?:AS\s+)?${SQL_NAME})?\s+SET\b`,
+        String.raw`(?:^|;)\s*UPDATE\s[^;]{1,300}?\sSET\s`,
+        String.raw`(?:^|;)\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:\w+\s+)?(?:TABLE|DATABASE|SCHEMA|INDEX|VIEW|USER|ROLE|FUNCTION|PROCEDURE|TRIGGER)\b`,
+      ].join("|"),
+      "i",
+    ),
+  },
+  {
+    code: "DESTRUCTIVE_SQL",
+    reason: "Blocked GRANT/REVOKE statement in read-only mode",
+    regex:
+      /\b(?:GRANT|REVOKE)\s+(?:ALL|SELECT|INSERT|UPDATE|DELETE|USAGE|EXECUTE|CREATE|CONNECT)\b|(?:^|;)\s*(?:GRANT|REVOKE)\s+["\x60\w]+\s+(?:TO|FROM)\s/i,
   },
   {
     code: "DESTRUCTIVE_SHELL",
     reason: "Blocked destructive shell command (rm -rf)",
-    regex: /\brm\s+-[a-zA-Z]*r[a-zA-Z]*f?\b|\brm\s+-[a-zA-Z]*f[a-zA-Z]*r\b/i,
+    regex:
+      /(?<![\w-])rm(?:\s+[^\s;|&]+){0,20}?\s+(?:-[a-z]*[rf][a-z]*|--recursive|--force)(?![\w-])/i,
+  },
+  {
+    code: "DESTRUCTIVE_SHELL",
+    reason: "Blocked destructive shell command (find -delete)",
+    regex: /\bfind\s[^;|]{0,500}?-(?:delete\b|exec(?:dir)?\s+rm\b)/i,
   },
   {
     code: "PATH_TRAVERSAL",
     reason: "Blocked directory traversal sequence (../)",
-    regex: /(?:^|[\s"'\\/:])(?:\.\.[/\\]){1,}/,
+    regex:
+      /(?:^|[\s"'\\/:=])\.\.(?:[/\\]|%(?:25)*(?:2f|5c))|[/\\]\.\.(?=$|[\s"'])|^\.\.$|(?:%(?:25)*2e\.|\.%(?:25)*2e|%(?:25)*2e%(?:25)*2e)(?:$|[/\\]|%(?:25)*(?:2f|5c))/i,
+  },
+  {
+    code: "SENSITIVE_PATH",
+    reason: "Blocked access to a credentials path",
+    regex: /\/etc\/(?:passwd|shadow|sudoers)\b|(?:^|[\s"'~/\\])\.(?:ssh(?:[/\\]|$)|aws[/\\]credentials)/i,
   },
 ];
 
@@ -40,17 +89,56 @@ export function matchGlob(pattern: string, value: string): boolean {
     .replace(/[.+^${}()|[\]\\]/g, "\\$&")
     .replace(/\*/g, ".*")
     .replace(/\?/g, ".");
-  return new RegExp(`^${escaped}$`, "i").test(value);
+  return new RegExp(`^${escaped}$`, "is").test(value);
 }
 
-function stringifyArgs(args: unknown): string {
-  if (args === undefined || args === null) return "";
-  if (typeof args === "string") return args;
-  try {
-    return JSON.stringify(args);
-  } catch {
-    return String(args);
+/**
+ * Texts to match argument patterns against: every raw string (JSON escaping would
+ * hide newlines, tabs and quotes from the patterns), all values joined so that split
+ * commands like ["rm", "-rf"] are seen, and the JSON form for structural patterns.
+ */
+function argTexts(args: unknown): string[] {
+  if (args === undefined || args === null) return [""];
+  if (typeof args === "string") return [args];
+  const values: string[] = [];
+  const keys: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+    } else if (node !== null && typeof node === "object") {
+      for (const [key, value] of Object.entries(node)) {
+        keys.push(key);
+        visit(value);
+      }
+    } else if (node !== null && node !== undefined) {
+      values.push(String(node));
+    }
+  };
+  visit(args);
+  return [...values, ...keys, values.join(" "), JSON.stringify(args) ?? ""];
+}
+
+function stripBlockComments(sql: string): string {
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const start = sql.indexOf("/*", pos);
+    const end = start === -1 ? -1 : sql.indexOf("*/", start + 2);
+    if (end === -1) return out + sql.slice(pos);
+    out += `${sql.slice(pos, start)} `;
+    pos = end + 2;
   }
+}
+
+/** Adds copies without SQL comments, so DROP/**\/TABLE reads as DROP TABLE. */
+function withoutSqlComments(texts: string[]): string[] {
+  const out = new Set(texts);
+  for (const text of texts) {
+    const stripped = stripBlockComments(text);
+    out.add(stripped);
+    out.add(stripped.replace(/--[^\n]*/g, " "));
+  }
+  return [...out];
 }
 
 export class PolicyEngine {
@@ -61,7 +149,7 @@ export class PolicyEngine {
   private sessionCostUsd = 0;
 
   constructor(config: SafeProxyConfig) {
-    this.config = config;
+    this.config = validateConfig(config);
   }
 
   reset(): void {
@@ -75,7 +163,7 @@ export class PolicyEngine {
     const budget = this.config.budget;
     if (!budget) return 0;
     if (budget.toolCostsUsd) {
-      if (toolName in budget.toolCostsUsd) {
+      if (Object.hasOwn(budget.toolCostsUsd, toolName)) {
         return budget.toolCostsUsd[toolName];
       }
       for (const [pattern, cost] of Object.entries(budget.toolCostsUsd)) {
@@ -98,7 +186,7 @@ export class PolicyEngine {
       }
     }
 
-    if (this.config.readOnly && READONLY_DENY_TOOL_RE.test(toolName)) {
+    if (this.config.readOnly && isMutatingToolName(toolName)) {
       return false;
     }
 
@@ -129,7 +217,7 @@ export class PolicyEngine {
   private resolveToolRateLimit(toolName: string): RateLimitConfig | undefined {
     const map = this.config.toolRateLimits;
     if (!map) return undefined;
-    if (toolName in map) return map[toolName];
+    if (Object.hasOwn(map, toolName)) return map[toolName];
     for (const [pattern, limit] of Object.entries(map)) {
       if (matchGlob(pattern, toolName)) return limit;
     }
@@ -142,7 +230,7 @@ export class PolicyEngine {
     now: number = Date.now(),
   ): PolicyDecision {
     const estimatedCostUsd = this.getEstimatedCost(toolName);
-    const serializedArgs = stringifyArgs(args);
+    const texts = argTexts(args);
 
     // 1. Explicit denyTools list
     for (const pattern of this.config.denyTools ?? []) {
@@ -175,7 +263,7 @@ export class PolicyEngine {
 
     // 3. Read-only protection (tool name + destructive args)
     if (this.config.readOnly) {
-      if (READONLY_DENY_TOOL_RE.test(toolName)) {
+      if (isMutatingToolName(toolName)) {
         return {
           allowed: false,
           code: "READ_ONLY_VIOLATION",
@@ -184,8 +272,9 @@ export class PolicyEngine {
           estimatedCostUsd,
         };
       }
+      const readOnlyTexts = withoutSqlComments(texts);
       for (const check of DESTRUCTIVE_ARG_PATTERNS) {
-        if (check.regex.test(serializedArgs)) {
+        if (readOnlyTexts.some((text) => check.regex.test(text))) {
           return {
             allowed: false,
             code: check.code,
@@ -203,7 +292,8 @@ export class PolicyEngine {
 
       if (rule.denyArgPatterns && rule.denyArgPatterns.length > 0) {
         for (const pat of rule.denyArgPatterns) {
-          if (new RegExp(pat, "i").test(serializedArgs)) {
+          const regex = new RegExp(pat, "i");
+          if (texts.some((text) => regex.test(text))) {
             return {
               allowed: false,
               code: "RULE_ARG_DENIED",

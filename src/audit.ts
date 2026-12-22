@@ -14,7 +14,8 @@ export class AuditLogger {
 
   log(entry: AuditEntry): void {
     if (!this.filePath) return;
-    appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, "utf8");
+    // Applies when the file is created: readable by its owner only.
+    appendFileSync(this.filePath, `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
   }
 }
 
@@ -30,6 +31,7 @@ export function summarizeAuditLog(filePath: string): AuditSummary {
     redactionTypes: {},
     denyCodes: {},
     topTools: [],
+    malformedLines: 0,
   };
 
   const toolCounts = new Map<string, { calls: number; denied: number }>();
@@ -37,7 +39,16 @@ export function summarizeAuditLog(filePath: string): AuditSummary {
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    const entry = JSON.parse(trimmed) as AuditEntry;
+    let entry: AuditEntry | null = null;
+    try {
+      entry = JSON.parse(trimmed) as AuditEntry | null;
+    } catch {
+      // counted below
+    }
+    if (entry === null || typeof entry !== "object") {
+      summary.malformedLines += 1;
+      continue;
+    }
     summary.totalEntries += 1;
 
     if (entry.decision === "allow") summary.allowed += 1;

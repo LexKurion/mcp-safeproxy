@@ -1,22 +1,24 @@
 # @lexkurion/mcp-safeproxy
 
-Zero-dependency **MCP Firewall, Secret Redactor & JSONL Audit Proxy** that sits transparently between any stdio MCP client (Claude Code, Cursor, custom agents) and any downstream MCP server.
+Zero-dependency **MCP Firewall, Secret Redactor & JSONL Audit Proxy** that sits between any stdio MCP client (Claude Code, Cursor, custom agents) and any downstream MCP server.
 
 ## Why It Exists
 
 Connecting AI agents directly to production MCP servers exposes teams to:
 - Accidental destructive actions (`DROP TABLE`, `DELETE FROM`, `rm -rf`, `../` traversal)
-- Leaked credentials (AWS keys, OpenAI/Anthropic keys, GitHub/Slack tokens, Bearer tokens, PEM keys) entering model context
+- Leaked credentials (cloud keys, API tokens, passwords, private keys) entering model context
 - Runaway tool-call loops and unmonitored API costs
 - Zero audit trail for security/compliance reviews
 
 `mcp-safeproxy` wraps any existing MCP server with **one command**.
 
+> **A safety net, not a guarantee.** The checks look for known patterns in tool names and arguments, so an unusual command can get through and harmless text can be blocked. Do not rely on `readOnly` alone. For real protection, list the tools you trust in `allowTools` and give the MCP server credentials that can only read.
+
 ## Features
 
-- **Read-Only Protection:** Automatically blocks mutating tool names and destructive SQL/shell/path-traversal arguments.
-- **Tool Visibility Filtering:** Strips denied tools from `tools/list` so agents never even see forbidden capabilities.
-- **Automatic Secret & PII Redaction:** Recursively scrubs secrets from downstream tool responses before they reach the model.
+- **Read-Only Protection:** Blocks tool names that look mutating (`delete_file`, `writeFile`, `sendEmail`) and arguments that match known destructive SQL, shell, path-traversal and sensitive-file patterns.
+- **Tool Visibility Filtering:** With `hideDeniedTools`, removes denied tools from `tools/list` so agents do not see them. This also applies in `audit` mode.
+- **Automatic Secret & PII Redaction:** Replaces [known secret formats](#what-gets-redacted) in every server message (results, errors, notifications), in server stderr and in the audit log.
 - **Allow/Deny Glob Policies & Arg Rules:** Fine-grained control per tool name and argument regex.
 - **Rate Limits & Session Budgets:** Sliding-window global/per-tool rate caps and max call/cost budgets.
 - **Enforce or Audit Mode:** Dry-run policies in `audit` mode (`would_deny`) before flipping to `enforce`.
@@ -66,6 +68,33 @@ node ./bin/mcp-safeproxy.ts audit-summary audit.jsonl
 }
 ```
 
+The config is checked at startup: an unknown setting, a wrong value or an unreadable file stops the proxy with an error. If `mode` is missing, it is `enforce`.
+
+To allow only tools you name, use `allowTools`:
+
+```json
+{
+  "mode": "enforce",
+  "readOnly": true,
+  "allowTools": ["get_*", "list_*", "query_sql"]
+}
+```
+
+## What Gets Redacted
+
+- AWS access keys, and AWS secret keys next to their name
+- OpenAI and Anthropic keys, Google API keys, Stripe secret and restricted keys
+- GitHub, Slack and npm tokens, JWTs and `Bearer` tokens
+- PEM private keys, including cut-off ones
+- Passwords in URLs, in `password=...` text, and in fields named `password`, `passwd`, `passphrase` or `secret_access_key`
+- With `redactPii`: email addresses and US social security numbers
+
+Secrets in other formats pass through. Add your own with `redaction.customPatterns`.
+
+## Protocol Limits
+
+JSON-RPC batches from the client are rejected, as are tool calls without an ID or with an ID that is still in use. The audit log is created readable only by its owner; an existing file keeps its permissions.
+
 ## Programmatic Usage
 
 ```ts
@@ -89,8 +118,9 @@ node --test
 
 - `src/policy.ts` — Allow/deny globs, read-only guards, arg regex rules, rate limiter & session budget engine.
 - `src/redact.ts` — Recursive secret/PII redaction engine with custom regex support.
+- `src/config.ts` — Config validation.
 - `src/audit.ts` — Structured JSONL audit logger and log aggregator.
-- `src/proxy.ts` — Bidirectional stdio JSON-RPC 2.0 proxy intercepting `tools/list` and `tools/call`.
+- `src/proxy.ts` — Bidirectional stdio JSON-RPC 2.0 proxy that checks tool calls and redacts server messages.
 
 ## Sponsor LexKurion
 

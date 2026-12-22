@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { summarizeAuditLog } from "../src/audit.ts";
+import { validateConfig } from "../src/config.ts";
 import { McpSafeProxy } from "../src/proxy.ts";
 import type { SafeProxyConfig } from "../src/types.ts";
 
@@ -27,15 +29,36 @@ Usage:
 `);
 }
 
-function getFlag(args: string[], flag: string): string | undefined {
-  const idx = args.indexOf(flag);
-  if (idx === -1 || idx + 1 >= args.length) return undefined;
-  return args[idx + 1];
+const DEFAULT_CONFIG: SafeProxyConfig = {
+  mode: "enforce",
+  readOnly: true,
+  hideDeniedTools: true,
+  redaction: { enabled: true },
+};
+
+function loadConfig(path: string): SafeProxyConfig {
+  if (!path) throw new Error("--config needs a file path");
+  let raw: string;
+  try {
+    raw = readFileSync(resolve(path), "utf8");
+  } catch (err) {
+    throw new Error(`Cannot read config file ${path}: ${(err as Error).message}`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`Config file ${path} is not valid JSON: ${(err as Error).message}`);
+  }
+  return validateConfig(parsed);
 }
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
-  if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
+  const sepIdx = argv.indexOf("--");
+  // Anything after "--" belongs to the wrapped command.
+  const ownArgs = sepIdx === -1 ? argv : argv.slice(0, sepIdx);
+  if (argv.length === 0 || ownArgs.includes("--help") || ownArgs.includes("-h")) {
     printHelp();
     return;
   }
@@ -43,8 +66,12 @@ async function main(): Promise<void> {
   const command = argv[0];
 
   if (command === "init") {
-    const outPath = resolve(getFlag(argv, "--out") ?? "mcp-safeproxy.json");
-    if (existsSync(outPath) && !argv.includes("--force")) {
+    const { values } = parseArgs({
+      args: argv.slice(1),
+      options: { out: { type: "string" }, force: { type: "boolean" } },
+    });
+    const outPath = resolve(values.out ?? "mcp-safeproxy.json");
+    if (existsSync(outPath) && !values.force) {
       console.error(`File already exists: ${outPath} (use --force to overwrite)`);
       process.exitCode = 1;
       return;
@@ -55,14 +82,19 @@ async function main(): Promise<void> {
   }
 
   if (command === "audit-summary") {
-    const logPath = argv[1];
+    const { values, positionals } = parseArgs({
+      args: argv.slice(1),
+      options: { json: { type: "boolean" } },
+      allowPositionals: true,
+    });
+    const logPath = positionals[0];
     if (!logPath) {
       console.error("Usage: mcp-safeproxy audit-summary <logfile.jsonl> [--json]");
       process.exitCode = 1;
       return;
     }
     const summary = summarizeAuditLog(resolve(logPath));
-    if (argv.includes("--json")) {
+    if (values.json) {
       console.log(JSON.stringify(summary, null, 2));
       return;
     }
@@ -73,6 +105,9 @@ async function main(): Promise<void> {
     console.log(`  Would deny    : ${summary.wouldDeny}`);
     console.log(`  Redactions    : ${summary.totalRedactions}`);
     console.log(`  Est. cost USD : $${summary.totalEstimatedCostUsd.toFixed(4)}`);
+    if (summary.malformedLines > 0) {
+      console.log(`  Unreadable    : ${summary.malformedLines} lines skipped`);
+    }
     if (summary.topTools.length > 0) {
       console.log("  Top tools:");
       for (const t of summary.topTools.slice(0, 10)) {
@@ -83,21 +118,21 @@ async function main(): Promise<void> {
   }
 
   if (command === "run") {
-    const sepIdx = argv.indexOf("--");
     if (sepIdx === -1 || sepIdx + 1 >= argv.length) {
       console.error("Usage: mcp-safeproxy run [--config mcp-safeproxy.json] [--audit-log path] -- <cmd> [args...]");
       process.exitCode = 1;
       return;
     }
-    const optionArgs = argv.slice(1, sepIdx);
+    const { values } = parseArgs({
+      args: ownArgs.slice(1),
+      options: { config: { type: "string" }, "audit-log": { type: "string" } },
+    });
+    if (values["audit-log"] === "") throw new Error("--audit-log needs a file path");
     const childCmd = argv[sepIdx + 1];
     const childArgs = argv.slice(sepIdx + 2);
 
-    const configPath = getFlag(optionArgs, "--config");
-    const auditLogPath = getFlag(optionArgs, "--audit-log");
-    const config: SafeProxyConfig = configPath
-      ? (JSON.parse(readFileSync(resolve(configPath), "utf8")) as SafeProxyConfig)
-      : { mode: "enforce", readOnly: true, hideDeniedTools: true, redaction: { enabled: true } };
+    const auditLogPath = values["audit-log"];
+    const config = values.config === undefined ? DEFAULT_CONFIG : loadConfig(values.config);
 
     const proxy = new McpSafeProxy(config, auditLogPath);
     const onSignal = (): void => proxy.stop();

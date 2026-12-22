@@ -3,16 +3,26 @@ import type { RedactionConfig, RedactionResult } from "./types.ts";
 interface BuiltinPattern {
   name: string;
   regex: RegExp;
+  /** Keep the text in the named groups `pre` and `post` around the redaction. */
+  keepContext?: boolean;
 }
 
 const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   {
+    // A complete block, or a truncated one with at least one line of key data.
     name: "pem_private_key",
-    regex: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----[\s\S]*?-----END (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/g,
+    regex:
+      /-----BEGIN (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----(?:(?:(?!-----)[\s\S])*-----END (?:[A-Z0-9 ]{1,40} )?PRIVATE KEY(?: BLOCK)?-----|(?:(?:\s|\\[nr])*[\w-]+: [^\n\\]*)*(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]{16,})+(?:(?:\s|\\[nr])*[A-Za-z0-9+/=]+)?)/g,
   },
   {
     name: "aws_access_key",
-    regex: /\bAKIA[0-9A-Z]{16}\b/g,
+    regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+  },
+  {
+    name: "aws_secret_key",
+    regex:
+      /(?<pre>secret[_-]?(?:access[_-]?)?key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/gi,
+    keepContext: true,
   },
   {
     name: "openai_anthropic_key",
@@ -20,17 +30,50 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "github_token",
-    regex: /\bgh[pousr]_[A-Za-z0-9_]{20,}\b/g,
+    regex: /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g,
   },
   {
     name: "slack_token",
-    regex: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g,
+    regex: /\b(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b/g,
+  },
+  {
+    name: "google_api_key",
+    regex: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+  },
+  {
+    name: "stripe_key",
+    regex: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
+  },
+  {
+    name: "npm_token",
+    regex: /\bnpm_[A-Za-z0-9]{36}\b/g,
+  },
+  {
+    name: "jwt",
+    regex: /(?<![\w-])eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g,
+  },
+  {
+    name: "url_password",
+    regex: /(?<pre>\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{0,200}:)[^\s/"'<>]{1,200}(?<post>@)/gi,
+    keepContext: true,
+  },
+  {
+    // password=value, or password: "value" (unquoted "password: text" is usually prose).
+    // Quotes are kept, escaped or not, so JSON inside a string stays valid.
+    name: "password",
+    regex:
+      /(?<pre>(?:password|passwd|passphrase)(?:\\*["']?\s*[:=]\s*\\*(?:"(?=[^"\\\n]|\\[^"\n])|'(?=[^'\\\n]|\\[^'\n]))|=(?!["'\\])))(?:(?<=")(?:[^"\\\n]|\\[^"\n])+|(?<=')(?:[^'\\\n]|\\[^'\n])+|(?<==)[^\s"'&;,[]{4,})/gi,
+    keepContext: true,
   },
   {
     name: "bearer_token",
-    regex: /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
+    regex: /(?<pre>\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
+    keepContext: true,
   },
 ];
+
+/** Object fields whose string value is a secret whatever it looks like. */
+const SECRET_FIELD_RE = /(?:password|passwd|passphrase|secret[_-]?access[_-]?key)$/i;
 
 const PII_PATTERNS: readonly BuiltinPattern[] = [
   {
@@ -39,7 +82,7 @@ const PII_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "email",
-    regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+    regex: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}\b/g,
   },
 ];
 
@@ -78,13 +121,14 @@ export function redactString(
   let redactionCount = 0;
   const matchedSet = new Set<string>();
 
-  for (const { name, regex } of patterns) {
+  for (const { name, regex, keepContext } of patterns) {
     regex.lastIndex = 0;
     output = output.replace(regex, (...args) => {
       redactionCount += 1;
       matchedSet.add(name);
-      if (name === "bearer_token" && typeof args[1] === "string") {
-        return `${args[1]}[REDACTED:${name}]`;
+      if (keepContext) {
+        const { pre = "", post = "" } = args.at(-1) as { pre?: string; post?: string };
+        return `${pre}[REDACTED:${name}]${post}`;
       }
       return `[REDACTED:${name}]`;
     });
@@ -119,11 +163,20 @@ export function redactValue<T = unknown>(
       return node.map((item) => visit(item));
     }
     if (node !== null && typeof node === "object") {
-      const out: Record<string, unknown> = {};
+      const out = new Map<string, unknown>();
       for (const [key, val] of Object.entries(node)) {
-        out[key] = visit(val);
+        const baseKey = visit(key) as string;
+        let outKey = baseKey;
+        for (let n = 2; out.has(outKey); n += 1) outKey = `${baseKey}#${n}`;
+        if (typeof val === "string" && val !== "" && SECRET_FIELD_RE.test(key)) {
+          totalCount += 1;
+          matchedSet.add("secret_field");
+          out.set(outKey, "[REDACTED:secret_field]");
+        } else {
+          out.set(outKey, visit(val));
+        }
       }
-      return out;
+      return Object.fromEntries(out);
     }
     return node;
   };

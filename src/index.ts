@@ -1,3 +1,4 @@
+export { validateConfig } from "./config.ts";
 export { PolicyEngine, matchGlob } from "./policy.ts";
 export { redactString, redactValue } from "./redact.ts";
 export { AuditLogger, summarizeAuditLog } from "./audit.ts";
