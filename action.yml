@@ -1,0 +1,44 @@
+name: "MCP SafeProxy Config Scan"
+description: "Find secrets written in MCP config files (.mcp.json, .cursor, .vscode) and MCP servers that run without a firewall."
+branding:
+  icon: "lock"
+  color: "red"
+
+inputs:
+  files:
+    description: "MCP config files to check, one per line. Empty finds them in the repository"
+    required: false
+    default: ""
+  require-proxy:
+    description: "Fail the step when a server does not run through mcp-safeproxy"
+    required: false
+    default: "false"
+  format:
+    description: "Output format: text, json or github (annotations on the pull request)"
+    required: false
+    default: "github"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Run mcp-safeproxy scan
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_FILES: ${{ inputs.files }}
+        INPUT_REQUIRE_PROXY: ${{ inputs.require-proxy }}
+        INPUT_FORMAT: ${{ inputs.format }}
+      run: |
+        STATUS=0
+        ARGS=(scan --format "$INPUT_FORMAT")
+        if [ "$INPUT_REQUIRE_PROXY" = "true" ]; then ARGS+=(--require-proxy); fi
+        ARGS+=(--)
+        while IFS= read -r FILE; do
+          if [ -n "$FILE" ]; then ARGS+=("$FILE"); fi
+        done <<< "$INPUT_FILES"
+        OUTPUT=$(node "$ACTION_PATH/bin/mcp-safeproxy.ts" "${ARGS[@]}") || STATUS=$?
+        printf '%s\n' "$OUTPUT"
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          printf '%s\n' "$OUTPUT" | sed -E 's/^::(error|warning) file=([^,]*),line=([0-9]+),title=([^:]*)::/- **\1** \2:\3 \4: /' >> "$GITHUB_STEP_SUMMARY"
+        fi
+        exit "$STATUS"

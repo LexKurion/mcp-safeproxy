@@ -96,3 +96,19 @@ export interface JsonRpcMessage {
     data?: unknown;
   };
 }
+
+export interface ScanFinding {
+  file: string;
+  line: number;
+  rule: "hardcoded-secret" | "unprotected-server" | "invalid-config";
+  severity: "error" | "warning";
+  server?: string;
+  message: string;
+}
+
+export interface ScanReport {
+  file: string;
+  /** MCP servers found in the file. */
+  servers: number;
+  findings: ScanFinding[];
+}

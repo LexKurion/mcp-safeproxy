@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { summarizeAuditLog } from "../src/audit.ts";
 import { validateConfig } from "../src/config.ts";
 import { McpSafeProxy } from "../src/proxy.ts";
-import type { SafeProxyConfig } from "../src/types.ts";
+import { isMcpConfigPath, scanMcpConfig } from "../src/scan.ts";
+import type { SafeProxyConfig, ScanFinding } from "../src/types.ts";
 
 const STARTER_CONFIG: SafeProxyConfig = {
   mode: "enforce",
@@ -25,6 +26,7 @@ Usage:
   mcp-safeproxy init [--out mcp-safeproxy.json]
   mcp-safeproxy run [--config mcp-safeproxy.json] [--audit-log path.jsonl] -- <command> [args...]
   mcp-safeproxy audit-summary <logfile.jsonl> [--json]
+  mcp-safeproxy scan [file...] [--require-proxy] [--format text|json|github]
   mcp-safeproxy --help
 `);
 }
@@ -51,6 +53,24 @@ function loadConfig(path: string): SafeProxyConfig {
     throw new Error(`Config file ${path} is not valid JSON: ${(err as Error).message}`);
   }
   return validateConfig(parsed);
+}
+
+/** MCP config files under the current folder, without dependencies and git data. */
+function findConfigFiles(dir = ""): string[] {
+  return readdirSync(dir || ".", { withFileTypes: true }).flatMap((entry) => {
+    const path = dir ? `${dir}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      return entry.name === "node_modules" || entry.name === ".git" ? [] : findConfigFiles(path);
+    }
+    return entry.isFile() && isMcpConfigPath(path) ? [path] : [];
+  });
+}
+
+/** Workflow commands are line-based: unescaped text could start a new command. */
+function githubAnnotation(f: ScanFinding): string {
+  const data = (s: string): string => s.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+  const prop = (s: string): string => data(s).replace(/:/g, "%3A").replace(/,/g, "%2C");
+  return `::${f.severity} file=${prop(f.file)},line=${f.line},title=${f.rule}::${data(f.message)}`;
 }
 
 async function main(): Promise<void> {
@@ -114,6 +134,45 @@ async function main(): Promise<void> {
         console.log(`    - ${t.tool}: ${t.calls} calls (${t.denied} blocked)`);
       }
     }
+    return;
+  }
+
+  if (command === "scan") {
+    const { values, positionals } = parseArgs({
+      args: argv.slice(1),
+      options: { format: { type: "string" }, "require-proxy": { type: "boolean" } },
+      allowPositionals: true,
+    });
+    const format = values.format ?? "text";
+    if (!["text", "json", "github"].includes(format)) {
+      throw new Error(`Unknown --format "${format}" (use text, json or github)`);
+    }
+    const files = positionals.length > 0 ? positionals : findConfigFiles();
+    const reports = files.map((file) => scanMcpConfig(readFileSync(file, "utf8"), file));
+    for (const file of positionals) {
+      const report = reports.find((r) => r.file === file);
+      if (report?.servers === 0 && report.findings.length === 0) {
+        throw new Error(`${file} has no MCP servers in it (expected "mcpServers" or "servers")`);
+      }
+    }
+    const findings = reports.flatMap((r) => r.findings).map((f): ScanFinding =>
+      values["require-proxy"] && f.rule === "unprotected-server" ? { ...f, severity: "error" } : f);
+    const servers = reports.reduce((sum, r) => sum + r.servers, 0);
+    const errors = findings.filter((f) => f.severity === "error").length;
+    if (errors > 0) process.exitCode = 1;
+
+    if (format === "json") {
+      console.log(JSON.stringify({ files, servers, findings }, null, 2));
+      return;
+    }
+    for (const f of findings) {
+      console.log(format === "github"
+        ? githubAnnotation(f)
+        : `${f.severity.toUpperCase()} ${f.file}:${f.line} ${f.rule}\n  ${f.message}`);
+    }
+    console.log(files.length === 0
+      ? "No MCP config files found, so nothing was checked."
+      : `Checked ${servers} MCP server(s) in ${files.length} file(s): ${errors} error(s), ${findings.length - errors} warning(s).`);
     return;
   }
 

@@ -53,6 +53,40 @@ node ./bin/mcp-safeproxy.ts run --config mcp-safeproxy.json --audit-log audit.js
 node ./bin/mcp-safeproxy.ts audit-summary audit.jsonl
 ```
 
+## Scan MCP Configs
+
+`scan` reads the MCP config files in a project (`.mcp.json`, `mcp.json` in `.cursor/` or `.vscode/`, `.gemini/settings.json`, `claude_desktop_config.json`) and reports:
+
+- **Errors:** passwords, tokens and keys written in the file instead of read from an environment variable. The secret itself is never printed.
+- **Warnings:** servers started without `mcp-safeproxy`. Add `--require-proxy` to make these errors.
+
+```bash
+npx @lexkurion/mcp-safeproxy scan
+npx @lexkurion/mcp-safeproxy scan .cursor/mcp.json --require-proxy
+```
+
+It exits with code 1 when there is an error. It finds known key formats and values in fields with telling names (`API_KEY`, `Authorization`, `--token`), so a secret in an unusual format under an ordinary name can be missed.
+
+### GitHub Action
+
+```yaml
+name: MCP config
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: LexKurion/mcp-safeproxy@v0.1.2
+```
+
+Inputs: `files` (one per line; empty finds them), `require-proxy` (`"true"` or `"false"`) and `format` (`github`, `text` or `json`).
+
 ## Policy Config Example (`mcp-safeproxy.json`)
 
 ```json
