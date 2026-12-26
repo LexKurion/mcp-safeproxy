@@ -1,0 +1,19 @@
+# Smithery configuration file: https://smithery.ai/docs/config#smitheryyaml
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      configPath:
+        type: string
+        description: Path to mcp-safeproxy JSON policy file
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: config.configPath
+        ? ['dist/bin/mcp-safeproxy.js', 'run', '--config', config.configPath]
+        : ['dist/bin/mcp-safeproxy.js', '--help']
+    })
+build:
+  dockerfile: Dockerfile
+  dockerBuildPath: .
