@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 320" width="820" height="320" role="img" aria-label="mcp-safeproxy terminal demo">
+  <style>
+    .bg { fill: #0f172a; }
+    .bar { fill: #1e293b; }
+    .txt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13.5px; fill: #e2e8f0; }
+    .muted { fill: #94a3b8; }
+    .green { fill: #34d399; }
+    .sky { fill: #38bdf8; }
+    .red { fill: #f87171; }
+    .fade1 { animation: f 6.5s 0.4s infinite; opacity: 0; }
+    .fade2 { animation: f 6.5s 1.2s infinite; opacity: 0; }
+    .fade3 { animation: f 6.5s 2.0s infinite; opacity: 0; }
+    .fade4 { animation: f 6.5s 2.8s infinite; opacity: 0; }
+    @keyframes f { 0%, 8% { opacity: 0; } 18%, 88% { opacity: 1; } 100% { opacity: 0; } }
+  </style>
+  <rect class="bg" width="820" height="320" rx="14" stroke="#334155" stroke-width="1.5"/>
+  <rect class="bar" width="820" height="38" rx="14"/>
+  <rect class="bar" y="24" width="820" height="14"/>
+  <circle cx="22" cy="19" r="5.5" fill="#f87171"/>
+  <circle cx="40" cy="19" r="5.5" fill="#fbbf24"/>
+  <circle cx="58" cy="19" r="5.5" fill="#34d399"/>
+  <text x="410" y="24" text-anchor="middle" class="txt muted">mcp-safeproxy — stdio MCP firewall &amp; secret redactor</text>
+
+  <text x="24" y="72" class="txt green">$</text>
+  <text x="40" y="72" class="txt">npx -y @lexkurion/mcp-safeproxy run --config mcp-safeproxy.json -- pg-mcp</text>
+  <g class="fade1">
+    <text x="24" y="112" class="txt sky">[policy]</text>
+    <text x="108" y="112" class="txt">mode=enforce  readOnly=true  redaction=on  rate=60/min  budget=$5.00</text>
+  </g>
+  <g class="fade2">
+    <text x="24" y="152" class="txt red">[BLOCK]</text>
+    <text x="108" y="152" class="txt">tools/call query_sql("DROP TABLE users") → DESTRUCTIVE_SQL</text>
+  </g>
+  <g class="fade3">
+    <text x="24" y="192" class="txt green">[ALLOW]</text>
+    <text x="108" y="192" class="txt">tools/call query_sql("SELECT id, email FROM users LIMIT 5")</text>
+    <text x="108" y="218" class="txt sky">[REDACT]</text>
+    <text x="192" y="218" class="txt muted">aws_key → [REDACTED:aws_access_key] (1 secret scrubbed)</text>
+  </g>
+  <g class="fade4">
+    <line x1="24" y1="248" x2="796" y2="248" stroke="#334155"/>
+    <text x="24" y="276" class="txt green">✔ Private JSONL audit log updated: ./mcp-safeproxy-audit.jsonl</text>
+    <text x="24" y="298" class="txt muted">Official MCP Registry: io.github.LexKurion/mcp-safeproxy · Zero runtime deps · MIT</text>
+  </g>
+</svg>
