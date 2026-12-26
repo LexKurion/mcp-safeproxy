@@ -1,4 +1,20 @@
-# @lexkurion/mcp-safeproxy
+<p align="center">
+  <img src="https://raw.githubusercontent.com/LexKurion/.github/main/assets/icons/mcp-safeproxy.svg" width="76" height="76" alt="mcp-safeproxy icon" />
+</p>
+
+<h1 align="center">mcp-safeproxy</h1>
+
+<p align="center">Zero-dependency MCP firewall, read-only policy engine, secret redactor & JSONL audit proxy.</p>
+
+<p align="center">
+  <a href="https://github.com/LexKurion/mcp-safeproxy/actions/workflows/ci.yml"><img src="https://github.com/LexKurion/mcp-safeproxy/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/Node-%3E%3D22.18-1d4ed8?style=flat-square&logo=node.js&logoColor=white" alt="Node >=22.18" />
+  <img src="https://img.shields.io/badge/Dependencies-0%20runtime-0f172a?style=flat-square" alt="Zero Dependencies" />
+  <a href="https://github.com/sponsors/lexkurion"><img src="https://img.shields.io/badge/Sponsor-LexKurion-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor LexKurion" /></a>
+</p>
+
+---
 
 Zero-dependency **MCP Firewall, Secret Redactor & JSONL Audit Proxy** that sits between any stdio MCP client (Claude Code, Cursor, custom agents) and any downstream MCP server.
 
@@ -164,3 +180,12 @@ If `mcp-safeproxy` helps secure your AI agent workflows, please consider sponsor
 
 - GitHub: [github.com/LexKurion/mcp-safeproxy](https://github.com/LexKurion/mcp-safeproxy)
 - MIT © 2026 [LexKurion](https://lexkurion.com)
+
+---
+
+## Part of the LexKurion Open-Source Suite
+
+Built by **[LexKurion Technology](https://lexkurion.com)** — zero-dependency, MIT-licensed production infrastructure.
+
+- Browse all 12 tools: **[github.com/LexKurion](https://github.com/LexKurion)** · **[lexkurion.com/open-source.html](https://lexkurion.com/open-source.html)**
+- Back ongoing maintenance: **[GitHub Sponsors](https://github.com/sponsors/lexkurion)**
