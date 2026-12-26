@@ -183,9 +183,18 @@ If `mcp-safeproxy` helps secure your AI agent workflows, please consider sponsor
 
 ---
 
+## Glama MCP Server Listing
+
+Try and inspect **mcp-safeproxy** on **[Glama](https://glama.ai/mcp/servers/LexKurion/mcp-safeproxy)** — browse its policy engine and quality score, or inspect it online using [MCP Inspector](https://glama.ai/mcp/inspector).
+
+[![LexKurion/mcp-safeproxy MCP server](https://glama.ai/mcp/servers/LexKurion/mcp-safeproxy/badges/score.svg)](https://glama.ai/mcp/servers/LexKurion/mcp-safeproxy)
+
+---
+
 ## Part of the LexKurion Open-Source Suite
 
 Built by **[LexKurion Technology](https://lexkurion.com)** — zero-dependency, MIT-licensed production infrastructure.
 
-- Browse all 12 tools: **[github.com/LexKurion](https://github.com/LexKurion)** · **[lexkurion.com/open-source.html](https://lexkurion.com/open-source.html)**
+- Browse all 18 tools: **[github.com/LexKurion](https://github.com/LexKurion)** · **[lexkurion.com/open-source.html](https://lexkurion.com/open-source.html)**
+- Live zero-server workbench: **[lexkurion.com/lab.html](https://lexkurion.com/lab.html)**
 - Back ongoing maintenance: **[GitHub Sponsors](https://github.com/sponsors/lexkurion)**
