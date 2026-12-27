@@ -7,7 +7,11 @@ interface BuiltinPattern {
   keepContext?: boolean;
 }
 
-// A key starts a word, or follows a written-out \n, \r or \t (JSON inside a string), which \b misses.
+// A secret starts a word, or follows a written-out JSON escape or a colour code (real or
+// written out). Both end in a letter or digit, so \b would miss the secret after them.
+const AFTER_ESCAPE = String.raw`(?<=\\[nrtbf]|\\u[0-9a-fA-F]{4}|(?:\x1b|\\u001[bB])\[[0-9;:]{0,32}m)`;
+const atStart = (regex: RegExp, wordChar = "[A-Za-z0-9_]") => new RegExp(`(?:(?<!${wordChar})|${AFTER_ESCAPE})${regex.source}`, regex.flags);
+
 const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   {
     // A complete block, or a truncated one with at least one line of key data.
@@ -17,7 +21,7 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "aws_access_key",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    regex: atStart(/(?:AKIA|ASIA)[0-9A-Z]{16}\b/g),
   },
   {
     name: "aws_secret_key",
@@ -27,35 +31,35 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "openai_anthropic_key",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))sk-[a-zA-Z0-9_-]{20,}\b/g,
+    regex: atStart(/sk-[a-zA-Z0-9_-]{20,}\b/g),
   },
   {
     name: "github_token",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g,
+    regex: atStart(/(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g),
   },
   {
     name: "slack_token",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b/g,
+    regex: atStart(/(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b/g),
   },
   {
     name: "google_api_key",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+    regex: atStart(/AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g),
   },
   {
     name: "stripe_key",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))[sr]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
+    regex: atStart(/[sr]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g),
   },
   {
     name: "npm_token",
-    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))npm_[A-Za-z0-9]{36}\b/g,
+    regex: atStart(/npm_[A-Za-z0-9]{36}\b/g),
   },
   {
     name: "jwt",
-    regex: /(?:(?<![\w-])|(?<=\\[nrt]))eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g,
+    regex: atStart(/eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g, "[\\w-]"),
   },
   {
     name: "url_password",
-    regex: /(?<pre>\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{0,200}:)[^\s/"'<>]{1,200}(?<post>@)/gi,
+    regex: atStart(/(?<pre>[a-z][a-z0-9+.-]{1,20}:\/\/[^\s:/@]{0,200}:)[^\s/"'<>]{1,200}(?<post>@)/gi),
     keepContext: true,
   },
   {
@@ -68,7 +72,7 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "bearer_token",
-    regex: /(?<pre>(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))Bearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
+    regex: atStart(/(?<pre>Bearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi),
     keepContext: true,
   },
 ];
@@ -76,14 +80,17 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
 /** Object fields whose string value is a secret whatever it looks like. */
 const SECRET_FIELD_RE = /(?:password|passwd|passphrase|secret[_-]?access[_-]?key)$/i;
 
+// An email must not begin inside an escape or colour code: taking its letters would break the JSON.
+const OUTSIDE_ESCAPE = String.raw`(?!(?<=\\)(?:[nrtbf]|u[0-9a-fA-F]{4}))(?<!\\u[0-9a-fA-F]{0,3})(?<!(?:\x1b|\\u001[bB])\[[0-9;:]{0,32})`;
+
 const PII_PATTERNS: readonly BuiltinPattern[] = [
   {
     name: "ssn",
-    regex: /\b\d{3}-\d{2}-\d{4}\b/g,
+    regex: atStart(/\d{3}-\d{2}-\d{4}\b/g),
   },
   {
     name: "email",
-    regex: /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}\b/g,
+    regex: new RegExp(OUTSIDE_ESCAPE + /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,}\b/.source, "g"),
   },
 ];
 
