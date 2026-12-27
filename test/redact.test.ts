@@ -62,3 +62,39 @@ describe("redactValue", () => {
     assert.equal(disabled.redactionCount, 0);
   });
 });
+
+describe("keys inside escaped text", () => {
+  it("redacts keys that follow a written-out newline or tab, and leaves words alone", () => {
+    const redacted = (text: string) => redactString(text).value;
+    // Built at run time so this file holds no key-shaped text.
+    const keys = [
+      "AKIA" + "Q".repeat(16),
+      "sk-" + "a1".repeat(16),
+      "ghp_" + "a1".repeat(16),
+      "github_pat_" + "a1".repeat(16),
+      "xoxb-" + "1".repeat(20),
+      "AIza" + "a".repeat(35),
+      "sk_live_" + "a1".repeat(12),
+      "npm_" + "a".repeat(36),
+      "eyJ" + "a".repeat(10) + "." + "b".repeat(10) + "." + "c".repeat(10),
+    ];
+    const bearer = "a1".repeat(16);
+    const prose = [
+      "task-" + "a".repeat(30),
+      "the risk-assessment-for-the-whole-quarter",
+      "line\\ndesk-" + "b".repeat(30),
+      "xAKIA" + "Q".repeat(16),
+      "my_npm_" + "a".repeat(36),
+      "forbearer " + bearer,
+    ];
+    for (const escape of ["\\n", "\\r", "\\t"]) {
+      for (const key of keys) {
+        const out = redacted(`{"text":"first line${escape}${key}"}`);
+        assert.ok(!out.includes(key), `${escape} ${key.slice(0, 12)}`);
+        assert.ok(out.includes(`first line${escape}[`), "the escape stays in place");
+      }
+      assert.ok(!redacted(`x${escape}Bearer ${bearer}`).includes(bearer), `${escape} bearer`);
+    }
+    for (const text of prose) assert.equal(redacted(text), text);
+  });
+});

@@ -7,6 +7,7 @@ interface BuiltinPattern {
   keepContext?: boolean;
 }
 
+// A key starts a word, or follows a written-out \n, \r or \t (JSON inside a string), which \b misses.
 const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   {
     // A complete block, or a truncated one with at least one line of key data.
@@ -16,7 +17,7 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "aws_access_key",
-    regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
   },
   {
     name: "aws_secret_key",
@@ -26,31 +27,31 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "openai_anthropic_key",
-    regex: /\bsk-[a-zA-Z0-9_-]{20,}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))sk-[a-zA-Z0-9_-]{20,}\b/g,
   },
   {
     name: "github_token",
-    regex: /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}\b/g,
   },
   {
     name: "slack_token",
-    regex: /\b(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))(?:xox[abeprs]|xapp)-[A-Za-z0-9-]{10,}\b/g,
   },
   {
     name: "google_api_key",
-    regex: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))AIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
   },
   {
     name: "stripe_key",
-    regex: /\b[sr]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))[sr]k_(?:live|test)_[A-Za-z0-9]{10,}\b/g,
   },
   {
     name: "npm_token",
-    regex: /\bnpm_[A-Za-z0-9]{36}\b/g,
+    regex: /(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))npm_[A-Za-z0-9]{36}\b/g,
   },
   {
     name: "jwt",
-    regex: /(?<![\w-])eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g,
+    regex: /(?:(?<![\w-])|(?<=\\[nrt]))eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g,
   },
   {
     name: "url_password",
@@ -67,7 +68,7 @@ const SECRET_PATTERNS: readonly BuiltinPattern[] = [
   },
   {
     name: "bearer_token",
-    regex: /(?<pre>\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
+    regex: /(?<pre>(?:(?<![A-Za-z0-9_])|(?<=\\[nrt]))Bearer\s+)[A-Za-z0-9._~+/=-]{16,}\b/gi,
     keepContext: true,
   },
 ];
