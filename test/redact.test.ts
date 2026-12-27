@@ -62,3 +62,99 @@ describe("redactValue", () => {
     assert.equal(disabled.redactionCount, 0);
   });
 });
+
+describe("keys inside escaped text", () => {
+  it("redacts keys that follow a written-out newline or tab, and leaves words alone", () => {
+    const redacted = (text: string) => redactString(text).value;
+    // Built at run time so this file holds no key-shaped text.
+    const keys = [
+      "AKIA" + "Q".repeat(16),
+      "sk-" + "a1".repeat(16),
+      "ghp_" + "a1".repeat(16),
+      "github_pat_" + "a1".repeat(16),
+      "xoxb-" + "1".repeat(20),
+      "AIza" + "a".repeat(35),
+      "sk_live_" + "a1".repeat(12),
+      "npm_" + "a".repeat(36),
+      "eyJ" + "a".repeat(10) + "." + "b".repeat(10) + "." + "c".repeat(10),
+    ];
+    const bearer = "a1".repeat(16);
+    const prose = [
+      "task-" + "a".repeat(30),
+      "the risk-assessment-for-the-whole-quarter",
+      "line\\ndesk-" + "b".repeat(30),
+      "xAKIA" + "Q".repeat(16),
+      "my_npm_" + "a".repeat(36),
+      "forbearer " + bearer,
+    ];
+    for (const escape of ["\\n", "\\r", "\\t"]) {
+      for (const key of keys) {
+        const out = redacted(`{"text":"first line${escape}${key}"}`);
+        assert.ok(!out.includes(key), `${escape} ${key.slice(0, 12)}`);
+        assert.ok(out.includes(`first line${escape}[`), "the escape stays in place");
+      }
+      assert.ok(!redacted(`x${escape}Bearer ${bearer}`).includes(bearer), `${escape} bearer`);
+    }
+    for (const text of prose) assert.equal(redacted(text), text);
+  });
+});
+
+describe("keys and PII after escapes and colour codes", () => {
+  const ESC = "\u001b";
+  const before = [
+    ...["n", "r", "t", "b", "f", "u000a", "u003D"].map((c) => "\\" + c),
+    ...["", "0", "32", "1;38;5;196"].map((c) => `${ESC}[${c}m`),
+    "\\u001b[32m",
+    "\\u001B[0m",
+  ];
+
+  it("redacts keys, SSNs and emails that follow them", () => {
+    const secret = "a1".repeat(16);
+    const values = [
+      "AKIA" + "Q".repeat(16),
+      "sk-" + secret,
+      "ghp_" + secret,
+      "github_pat_" + secret,
+      "xoxb-" + "1".repeat(20),
+      "AIza" + "a".repeat(35),
+      "sk_live_" + secret,
+      "npm_" + "a".repeat(36),
+      "eyJ" + "a".repeat(10) + "." + "b".repeat(10) + "." + "c".repeat(10),
+      "123-45-6789",
+      "bob@example.com",
+    ];
+    for (const start of before) {
+      const clean = (text: string) => redactString(`x${start}${text}`, { redactPii: true }).value;
+      for (const value of values) {
+        const out = clean(value);
+        assert.ok(!out.includes(value), `${JSON.stringify(start)} ${value.slice(0, 12)}`);
+        assert.ok(out.startsWith(`x${start}[`), `${JSON.stringify(start)} stays whole: ${out}`);
+      }
+      assert.ok(!clean(`Bearer ${secret}`).includes(secret), `${JSON.stringify(start)} bearer`);
+      assert.ok(!clean(`postgres://admin:${secret}@db`).includes(secret), `${JSON.stringify(start)} url`);
+    }
+  });
+
+  it("keeps JSON valid when an email follows an escape", () => {
+    const text = `a\nbob@example.com\tbob@example.com\b\f\r\u0001bob@example.com ${ESC}[32mbob@example.com C:\\nancy@example.com`;
+    for (const json of [JSON.stringify({ text }), JSON.stringify({ text: JSON.stringify({ text }) })]) {
+      const out = redactString(json, { redactPii: true }).value;
+      assert.ok(!out.includes("@example.com"), out);
+      const parsed = JSON.parse(out);
+      if (parsed.text.startsWith("{")) JSON.parse(parsed.text);
+    }
+  });
+
+  it("leaves ordinary text unchanged", () => {
+    const prose = [
+      `${ESC}[32mtask-${"a".repeat(30)}${ESC}[0m`,
+      "\\u001b[32mrisk-assessment-for-the-whole-quarter",
+      "\\u00e9 desk-" + "b".repeat(30),
+      "x32mAKIA" + "Q".repeat(16),
+      "line\\nnpm install @types/node@22.1.0",
+      "id4123-45-6789 and 123-45-67890",
+      "\\u0031\\n@scope\\tname@host",
+    ];
+    for (const text of prose) assert.equal(redactString(text, { redactPii: true }).value, text);
+  });
+});
